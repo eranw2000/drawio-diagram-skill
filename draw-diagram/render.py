@@ -1240,6 +1240,13 @@ def exported_line(path, index, total, label):
     return f"EXPORTED: {path} [page {index} of {total}: {label}]"
 
 
+def pdf_page_count(data):
+    """The number of page objects (/Type /Page, not /Pages) in PDF bytes, or None when
+    none can be read, so a caller refuses rather than guesses."""
+    n = len(re.findall(rb"/Type\s*/Page[^s]", data))
+    return n or None
+
+
 def export(binary, src, out, fmt, scale, border, page_index=None, all_pages=False):
     """Run one draw.io export. Returns (ok, detail); detail is the CLI output
     when it failed, so the caller can name the page in the message.
@@ -1260,6 +1267,10 @@ def export(binary, src, out, fmt, scale, border, page_index=None, all_pages=Fals
         cmd += ["--page-index", str(page_index)]
     if all_pages:
         cmd.append("--all-pages")
+    if fmt == "pdf":
+        # draw.io --help: "--crop  crops PDF to diagram size". Without it a page larger
+        # than a sheet of paper is tiled across several PDF pages.
+        cmd.append("--crop")
     # Electron apps need these to run without a sandboxed renderer / GPU.
     cmd += ["--no-sandbox", "--disable-gpu"]
     cmd.append(src)
@@ -1892,6 +1903,14 @@ def export_all(binary, src, out, fmt, requested_scale, border, skip_ink_check=Fa
             _remove(tmp)
             print(f"EXPORT FAILED: {out} (all {total} pages): draw.io reported\n{detail}\n"
                   "  No picture was changed.", file=sys.stderr)
+            sys.exit(2)
+        with open(tmp, "rb") as fh:
+            got = pdf_page_count(fh.read())
+        if got != total:
+            _remove(tmp)
+            print(f"EXPORT FAILED: {out}: the PDF draw.io wrote has "
+                  f"{'an unreadable number of' if got is None else got} page(s), the "
+                  f"diagram has {total}. No picture was changed.", file=sys.stderr)
             sys.exit(2)
         os.replace(tmp, out)
         made.add(out)
